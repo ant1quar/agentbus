@@ -179,6 +179,9 @@ type API struct {
 	// activityPage, when set, is the events a page of buildActivity reads
 	// in place of activityPageLimit. Only a test sets it.
 	activityPage int
+	// limit, when set, makes outside's limit in place of the machine's
+	// clock. Only a test sets it.
+	limit func(context.Context, time.Duration) (context.Context, context.CancelFunc)
 
 	// streams admits at most MaxStreams at once.
 	streams chan struct{}

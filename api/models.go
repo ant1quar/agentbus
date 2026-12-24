@@ -68,6 +68,19 @@ var modelsRoute = route{method: "GET", path: "/api/v0/harnesses/{id}/models", op
 	at:      atNothing,
 	serve:   (*API).listModels}
 
+// outsideLimit bounds what control asks a service outside while a person
+// waits for the reply: a vendor's models, and the tools of an integration
+// being added or given another secret. Never a turn's own call.
+const outsideLimit = 30 * time.Second
+
+// outside is ctx, ended past outsideLimit.
+func (a *API) outside(ctx context.Context) (context.Context, context.CancelFunc) {
+	if a.limit != nil {
+		return a.limit(ctx, outsideLimit)
+	}
+	return context.WithTimeout(ctx, outsideLimit)
+}
+
 func (a *API) listModels(w http.ResponseWriter, r *http.Request, id string) {
 	h, ok := harness.Get(id)
 	q := r.URL.Query()
@@ -85,7 +98,7 @@ func (a *API) listModels(w http.ResponseWriter, r *http.Request, id string) {
 	// (DESIGN_policy_on_keys.md section 2): the route is a read, and a
 	// caller whose grant holds no run class gets what is kept, with no call.
 	f := fetchAs{refresh: q.Get("refresh") == "true", never: !callerOf(r).Actions.Has(refreshModels)}
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	ctx, cancel := a.outside(r.Context())
 	defer cancel()
 	writeJSON(w, http.StatusOK, ModelList{Harness: id, Access: access, List: a.modelList(ctx, h, access, f)})
 }

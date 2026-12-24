@@ -342,19 +342,20 @@ func TestIntegrationPackage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, r := FillIntegration(p, raw(map[string]string{})); r == nil || r.Field != "with.repo" {
-		t.Fatalf("no repo: %v", r)
+	// A package plus a secret, and nothing else: no input is needed, and a
+	// repository is none of them.
+	if _, r := FillIntegration(p, nil); r != nil {
+		t.Fatalf("no inputs: %v", r)
 	}
-	in, r := FillIntegration(p, raw(map[string]string{"mcp_endpoint": "http://127.0.0.1:9/mcp", "repo": "o/r"}))
+	if _, r := FillIntegration(p, raw(map[string]string{"repo": "o/r"})); r == nil || r.Field != "with.repo" {
+		t.Fatalf("a repository: %v", r)
+	}
+	in, r := FillIntegration(p, raw(map[string]string{"mcp_endpoint": "http://127.0.0.1:9/mcp"}))
 	if r != nil {
 		t.Fatal(r)
 	}
-	// The pull request checks, from the inputs: the configured repository,
-	// an agent/* head, main as the base; no tool to change a pull request.
-	pr := in.MCP.Checks["create_pull_request"]
-	if len(pr) != 3 || pr[0].Args != "{owner}/{repo}" || strings.Join(pr[0].Match, ",") != "o/r" ||
-		strings.Join(pr[1].Match, ",") != "agent/*" || strings.Join(pr[2].Match, ",") != "main" || in.MCP.Tools["update_pull_request"] != "" {
-		t.Fatalf("checks %+v, tools %v", pr, in.MCP.Tools)
+	if in.MCP.Repository != "{owner}/{repo}" || in.MCP.Tools["update_pull_request"] != "" {
+		t.Fatalf("repository %q, tools %v", in.MCP.Repository, in.MCP.Tools)
 	}
 	// git is the git form, which names no branch: what a push may do is
 	// GitHub's to say. The package has no http form.
@@ -363,7 +364,7 @@ func TestIntegrationPackage(t *testing.T) {
 		in.MCP.Tools["merge_pull_request"] != "" || in.MCP.Tools["push_files"] != "" || in.MCP.Tools["create_branch"] != "" || in.Git.User != "x-access-token" {
 		t.Fatalf("filled %+v %+v %+v", in, in.MCP, in.Git)
 	}
-	if _, r := FillIntegration(p, raw(map[string]string{"mcp_endpoint": "http://evil.example/mcp", "repo": "o/r"})); r == nil || r.Field != "spec.mcp.endpoint" {
+	if _, r := FillIntegration(p, raw(map[string]string{"mcp_endpoint": "http://evil.example/mcp"})); r == nil || r.Field != "spec.mcp.endpoint" {
 		t.Fatalf("an http endpoint off loopback: %v", r)
 	}
 	if _, r := FillIntegration(p, raw(map[string]string{"nope": "x"})); r == nil || r.Field != "with.nope" {
@@ -376,6 +377,10 @@ func TestIntegrationPackage(t *testing.T) {
 		{"a branch list, which no git form has", "    user: x-access-token\n", "    user: x-access-token\n    push: [refs/heads/agent/*]\n", "spec"},
 		{"a user it does not take", "user: x-access-token", "user: a:b", "spec.git.user"},
 		{"an unused input", "endpoint: $inputs.git_endpoint", "endpoint: https://github.com", "inputs.properties.git_endpoint"},
+		{"a field its mcp has not", "    repository:", "    checks: {}\n    repository:", "spec"},
+		{"a repository that names no argument", "\"{owner}/{repo}\"", "owner/repo", "spec.mcp.repository"},
+		{"a name of its own", "  name: github\n", "  name: hub\n", "spec.name"},
+		{"no credential, with git", "    repository:", "    auth: none\n    repository:", "spec.mcp.auth"},
 		{"a field no integration has", "  title: GitHub\n", "  title: GitHub\n  agents: [builder]\n", "spec"},
 	} {
 		_, err := Parse([]byte(strings.Replace(string(data), c.from, c.to, 1)))

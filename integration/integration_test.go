@@ -382,87 +382,64 @@ func TestMCPCallsWithTheSecret(t *testing.T) {
 	}
 }
 
-// A tool's checks, package data: create_pull_request goes only from an
-// agent/* branch of the configured repository to an allowed base. A call
-// they refuse sends nothing, not even the session's start, and its words
-// quote no argument (review P1 3).
-func TestCheckArgsRefusesBeforeSending(t *testing.T) {
+// The repository a tool call names, for the record: only in the shape git's
+// own have, so no other text of a call's gets there.
+func TestRepositoryOf(t *testing.T) {
+	in := goodInput()
+	in.MCP.Repository = "{owner}/{repo}"
+	rec, err := Check(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := func(owner, repo any) map[string]any { return map[string]any{"owner": owner, "repo": repo} }
+	for _, c := range []struct {
+		args map[string]any
+		want string
+	}{
+		{args("o", "r.x"), "o/r.x"},
+		{nil, ""},
+		{args("o", nil), ""},
+		{args("o", 7), ""},
+		{args("o", "r/x"), ""},
+		{args("o", ".."), ""},
+		{args("o", "some words"), ""},
+		{args("o", strings.Repeat("r", 101)), ""},
+		{args("o", marked), ""},
+	} {
+		if got := rec.RepositoryOf(c.args); got != c.want {
+			t.Errorf("%v: %q, want %q", c.args, got, c.want)
+		}
+	}
+	if rec.MCP.Repository = ""; rec.RepositoryOf(args("o", "r")) != "" {
+		t.Error("an integration that names no arguments has a repository")
+	}
+}
+
+// A server that takes no credential is called with none, and the secret
+// store is not asked, even with a secret kept under its name.
+func TestOpenServerGetsNoSecret(t *testing.T) {
 	f := newFakeMCP(t)
 	in := goodInput()
-	in.HTTP = nil
-	in.MCP.Endpoint = f.srv.URL + "/mcp"
-	in.MCP.Checks = map[string][]ArgCheck{"create_pull_request": {
-		{Args: "{owner}/{repo}", Match: []string{"o/r"}},
-		{Args: "{head}", Match: []string{"agent/*"}},
-		{Args: "{base}", Match: []string{"main"}},
-	}}
+	in.HTTP, in.Git = nil, nil
+	in.MCP.Endpoint, in.MCP.Auth = f.srv.URL+"/mcp", AuthNone
 	rec, err := Check(in)
 	if err != nil {
 		t.Fatal(err)
 	}
 	e := &Edge{Secrets: secrets(t), Version: "test"}
 	rec = bound(t, e, rec)
-	l, err := e.ListTools(context.Background(), rec)
-	if err != nil {
+	if rec.Secret != "" || rec.SecretVersion != "" || e.Usable(rec) != nil {
+		t.Fatalf("record %+v", rec)
+	}
+	if _, err := e.CallTool(context.Background(), rec, "get_me", nil); err != nil {
 		t.Fatal(err)
 	}
-	rec = l.Record
-	good := map[string]any{"owner": "o", "repo": "r", "head": "agent/x", "base": "main", "title": "t"}
-	with := func(k string, v any) map[string]any {
-		m := map[string]any{}
-		for a, b := range good {
-			m[a] = b
-		}
-		if v == nil {
-			delete(m, k)
-		} else {
-			m[k] = v
-		}
-		return m
+	if len(f.auths) == 0 {
+		t.Fatal("nothing reached the server")
 	}
-	for name, args := range map[string]map[string]any{
-		"head main":            with("head", "main"),
-		"head of another fork": with("head", "someone:agent/x"),
-		"head deeper":          with("head", "agent/x/y"),
-		"another repository":   with("repo", "other"),
-		"another owner":        with("owner", "p"),
-		"base not allowed":     with("base", "release"),
-		"no base":              with("base", nil),
-		"base not text":        with("base", 7),
-	} {
-		before := len(f.auths)
-		_, err := e.CallTool(context.Background(), rec, "create_pull_request", args)
-		var ref *Refused
-		if !errors.As(err, &ref) || !ref.NotSent {
-			t.Errorf("%s: %v, want refused with nothing sent", name, err)
-		}
-		if len(f.auths) != before {
-			t.Errorf("%s: %d requests reached the server", name, len(f.auths)-before)
-		}
-		if err != nil && (strings.Contains(err.Error(), "someone") || strings.Contains(err.Error(), "release") || strings.Contains(err.Error(), "other")) {
-			t.Errorf("%s: the refusal quotes an argument: %s", name, err)
-		}
-	}
-	if _, err := e.CallTool(context.Background(), rec, "create_pull_request", good); err != nil {
-		t.Fatalf("the allowed call: %v", err)
-	}
-	if strings.Join(f.calls, " ") != "create_pull_request" {
-		t.Fatalf("the server got %v", f.calls)
-	}
-	// A check of a tool the package does not offer, and a bad template,
-	// are refused at the add.
-	for field, c := range map[string]map[string][]ArgCheck{
-		"mcp.checks.merge":              {"merge": {{Args: "{x}", Match: []string{"y"}}}},
-		"mcp.checks.get_me[0].args":     {"get_me": {{Args: "owner", Match: []string{"y"}}}},
-		"mcp.checks.get_me[0].match":    {"get_me": {{Args: "{owner}", Match: nil}}},
-		"mcp.checks.get_me[0].match[0]": {"get_me": {{Args: "{owner}", Match: []string{"["}}}},
-	} {
-		in := goodInput()
-		in.MCP.Checks = c
-		_, err := Check(in)
-		var bad *Invalid
-		if !errors.As(err, &bad) || bad.Field != field {
-			t.Errorf("want refused at %s, got %v", field, err)
+	for _, a := range f.auths {
+		if a != "" {
+			t.Fatal("a call to a server that takes no credential carried one")
 		}
 	}
 }

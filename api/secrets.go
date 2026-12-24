@@ -44,6 +44,12 @@ type SecretStatus struct {
 	Version  string     `json:"version,omitempty" doc:"The secret's version: it changes with every set. Send it quoted in If-Match to replace or remove this value."`
 }
 
+// SecretSaved is the answer to PUT /api/v0/secrets/{kind}/{name}.
+type SecretSaved struct {
+	SecretStatus
+	Integration *SecretIntegration `json:"integration,omitempty" doc:"For a secret integration/<name> that an integration or an integration package has: what the save did for it. The secret is kept whatever it says. Absent: the secret is only a secret."`
+}
+
 // SecretInput is the body of PUT /api/v0/secrets/{kind}/{name}.
 type SecretInput struct {
 	Value string `json:"value" doc:"The secret, as pasted: one line of 16 to 512 characters with no spaces, not only digits, and not only small letters and . _ : / -, so AgentBus can hide it wherever it would be written. Spaces and line ends around it are removed. It is kept on control and never shown, logged or recorded."`
@@ -93,11 +99,13 @@ var secretRoutes = []route{
 			"Model keys are secrets of kind model: model/anthropic (claude's access api), model/openai (codex's), model/gemini (agy's), model/openrouter (access openrouter) and model/xai (the xai provider). " +
 			"Control's relay sends each agent's model calls with its key, which the agent never holds (it gets a placeholder); a turn whose key is not set is refused before it starts with the name to set. A key is used only for its own vendor's host. " +
 			"The cockpit's Keys tab reads whether each is set from api_keys in GET /api/v0/subscriptions too. " +
-			"An integration's secret, integration/<name>, is used by its integration (POST /api/v0/integrations): set while that integration is kept, it binds the integration to the new version, so a call started before the set is refused and one after takes the new value. " +
+			"An integration's secret, integration/<name>, is used by its integration. When none is kept and an integration package has that name (GET /api/v0/integrations lists them in packages), saving it adds the integration: AgentBus reads the service's tools once with it and keeps the integration. Only a person does that, with an API key no turn made; a turn's save keeps the secret and adds nothing. " +
+			"Set while the integration is kept, it binds the integration to the new version, so a call started before the set is refused and one after takes the new value, and the service is asked once whether it takes it. " +
+			"integration on the reply says which integration it is, whether this save added it, and whether it is ready. When the service refused the token or could not be reached, the reply is still 200: the secret is kept, and why says what happened. Save another, or add it later with POST /api/v0/integrations. The reply waits for the service, 30 seconds at most. " +
 			"The reply is the secret's status, with its new version, which ETag also carries. An API key or a Direct agent's turn only.",
 		body:    SecretInput{},
 		headers: secretWriteHeaders,
-		replies: []reply{ok(200, SecretStatus{}, "Kept."), badRequest, secretsMissing, secretChanged, secretNoMatch, secretNotKept},
+		replies: []reply{ok(200, SecretSaved{}, "Kept."), badRequest, secretsMissing, secretChanged, secretNoMatch, secretNotKept},
 		serve:   plain((*API).setSecret)},
 	{method: "DELETE", path: "/api/v0/secrets/{kind}/{name}", op: "removeSecret", level: policy.Permissions, action: run.ActAdmin,
 		tag:     "Settings",
@@ -274,9 +282,22 @@ func (a *API) setSecret(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "the secret was set, but the integration "+integ+" could not be bound to it: its calls are refused until the secret is set again, or the integration removed and added again")
 		return
 	}
+	out := SecretSaved{SecretStatus: secretStatus(s)}
+	if isInteg {
+		// After the set is made and recorded, and with no lock held: the
+		// service may take its time, and nothing here undoes the set.
+		out.Integration, err = a.savedSecret(r, integ, s.Version)
+		if writeRevoked(w, err) {
+			return
+		}
+		if err != nil {
+			out.Integration = &SecretIntegration{Name: integ, IntegrationState: IntegrationState{SecretSet: shown(true),
+				Why: "the secret was saved, but whether its integration is ready could not be read; GET /api/v0/integrations says"}}
+		}
+	}
 	w.Header().Set("ETag", strconv.Quote(s.Version))
 	w.Header().Set("Access-Control-Expose-Headers", "ETag")
-	writeJSON(w, http.StatusOK, secretStatus(s))
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (a *API) removeSecret(w http.ResponseWriter, r *http.Request) {

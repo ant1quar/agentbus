@@ -3,7 +3,9 @@ package packages
 // The integration kind: a spec is integration.Input, the body of
 // POST /api/v0/integrations, at any depth a string may be $inputs.<name>,
 // the whole value. The package names no secret and no credential: the
-// secret is integration/<name>, set by the person in control's store.
+// secret is integration/<name>, set by the person in control's store, and
+// setting it makes the integration (api/integrations.go). The integration
+// has the package's name.
 
 import (
 	"bytes"
@@ -43,8 +45,14 @@ func checkIntegration(p Package) *Refusal {
 			}
 		}
 	}
-	if _, r := integrationInput(fillTree(p.Spec, vals, nil).(map[string]any), "spec"); r != nil {
+	in, r := integrationInput(fillTree(p.Spec, vals, nil).(map[string]any), "spec")
+	if r != nil {
 		return r
+	}
+	// One name for the package, its integration and its secret: saving the
+	// secret integration/<package> makes the integration of that name.
+	if in.Name != p.Package {
+		return refuse("spec.name", "must be the package's name, %s: its secret, integration/%s, is what makes the integration", p.Package, p.Package)
 	}
 	return nil
 }

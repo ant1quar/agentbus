@@ -59,6 +59,11 @@ func (rt GitRoute) service() string {
 // gitName is an owner's or a repository's name.
 var gitName = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)
 
+// repoPart says n is an owner's or a repository's name.
+func repoPart(n string) bool {
+	return gitName.MatchString(n) && n != "." && !strings.Contains(n, "..")
+}
+
 // GitRouteOf reads a request as git's smart HTTP: escapedPath is its path
 // under the git form's, as it was sent. false for anything else, which is
 // not passed on. No name is escaped, empty or holds "..", so the path that
@@ -72,10 +77,8 @@ func GitRouteOf(method, escapedPath, query string) (GitRoute, bool) {
 	if repo == parts[1] {
 		return GitRoute{}, false
 	}
-	for _, n := range []string{owner, repo} {
-		if !gitName.MatchString(n) || n == "." || strings.Contains(n, "..") {
-			return GitRoute{}, false
-		}
+	if !repoPart(owner) || !repoPart(repo) {
+		return GitRoute{}, false
 	}
 	rt := GitRoute{Repo: owner + "/" + repo}
 	switch rest := strings.Join(parts[2:], "/"); {

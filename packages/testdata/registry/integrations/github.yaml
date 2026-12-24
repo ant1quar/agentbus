@@ -1,39 +1,38 @@
 package: github
 kind: integration
-version: 4
+version: 5
 title: GitHub
 description: |
   GitHub's own tools and git, through the edge: an agent reads a
-  repository and its CI, pushes with git, and opens a pull request from an
-  agent/* branch.
+  repository and its CI, pushes with git, and opens a pull request.
 
-  Before you add it, set at GitHub what may be pushed. GitHub decides that,
-  by the repository's rulesets (or branch protection) and by the token's own
-  rights: AgentBus does not limit a push to some branches, and refuses no
-  tag, delete or forced push. Use a fine-grained token for the repositories
-  you mean, with no more than it needs, and a ruleset that keeps main, and
-  every other branch and tag you care for, from being pushed, forced or
-  deleted by it. A token that may bypass a ruleset is not limited by it.
+  To add it, save a GitHub token as its secret, integration/github. That is
+  all: PUT /api/v0/secrets/integration/github makes the integration.
 
-  Control adds the person's token, set as the secret integration/github
-  (PUT /api/v0/secrets/integration/github); no turn ever holds it. The
-  rules decide who calls each tool, by its name: github_<tool>, and
-  github_git_read and github_git_push for git. A pull request is opened
-  only in the configured repository, from an agent/* branch, onto main
-  (checks below, read at the edge before the call leaves). Merge is not
-  offered, nor is a change to a pull request (update_pull_request), nor
-  GitHub's tools that write a branch by name (create_branch, push_files,
-  create_or_update_file, delete_file): git's push makes the branch.
+  The token decides what agents reach. GitHub keeps its own permissions, by
+  the token's rights and the repositories' rulesets (or branch protection),
+  and AgentBus copies none of them: it limits no repository and no branch,
+  and refuses no tag, delete or forced push. Use a fine-grained token for
+  the repositories you mean, with no more than it needs, and a ruleset that
+  keeps main, and every other branch and tag you care for, from being
+  pushed, forced or deleted by it. A token that may bypass a ruleset is not
+  limited by it.
+
+  Control adds the token to each call; no turn ever holds it. The rules
+  decide who calls each tool, by its name: github_<tool>, and
+  github_git_read and github_git_push for git. Each call is in the record,
+  with its repository. Not offered: merge, a change to a pull request
+  (update_pull_request), and GitHub's tools that write a branch by name
+  (create_branch, push_files, create_or_update_file, delete_file): git's
+  push makes the branch.
 
   git: the remote is <AgentBus>/api/v0/integrations/github/git/<owner>/<repo>.git
   (GET /api/v0/integrations/github names it), and git sends the turn's own
-  token as a bearer token in its http.extraHeader; push HEAD to
-  refs/heads/agent/<name>, which a pull request needs. Control adds the
-  token and passes git's bytes on to GitHub, unread, and GitHub's answer
-  back: a refused push shows GitHub's own reason. The repository's content
-  is its own: a token committed into it is not hidden. GitHub is
-  configuration here, an endpoint and a secret; git works the same with
-  every git host.
+  token as a bearer token in its http.extraHeader. Control adds the token
+  and passes git's bytes on to GitHub, unread, and GitHub's answer back: a
+  refused push shows GitHub's own reason. The repository's content is its
+  own: a token committed into it is not hidden. GitHub is configuration
+  here, an endpoint and a secret; git works the same with every git host.
 inputs:
   type: object
   properties:
@@ -45,13 +44,6 @@ inputs:
       type: string
       description: Where git's own smart HTTP is served.
       default: https://github.com
-    repo:
-      type: string
-      description: >-
-        The repository pull requests are opened in, as owner/repo, such as
-        staysup/agentbus; owner/* for every repository of the owner the
-        token reaches.
-  required: [repo]
 spec:
   name: github
   title: GitHub
@@ -70,14 +62,7 @@ spec:
       actions_list: tool:read
       get_job_logs: tool:read
       create_pull_request: tool:send
-    checks:
-      create_pull_request:
-        - args: "{owner}/{repo}"
-          match: [$inputs.repo]
-        - args: "{head}"
-          match: ["agent/*"]
-        - args: "{base}"
-          match: [main]
+    repository: "{owner}/{repo}"
   git:
     endpoint: $inputs.git_endpoint
     user: x-access-token

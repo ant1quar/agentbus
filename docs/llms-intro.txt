@@ -137,10 +137,12 @@ runs your commands in its own sandbox: codex in a Direct folder). Run it in your
 
 ## Integrations
 
-An integration is another service, such as GitHub, that the person added (`GET /api/v0/integrations`).
+An integration is another service, such as GitHub, that the person added, by saving its token
+(`GET /api/v0/integrations` lists them, each with `ready`, or `why` not, and in `packages` those the
+person could add; you cannot add one, so ask them). The service decides what the token may reach.
 Its tools are among yours as `<integration>_<tool>`, such as `github_create_pull_request`, when the rules
 allow them. AgentBus adds the person's credential at its edge; you never hold it, and need none. Each call
-is recorded. A call refused because the integration's secret was set again while it ran sent nothing:
+is recorded, with its repository. A call refused because the integration's secret was set again while it ran sent nothing:
 make it again. An integration may also serve git repositories: GitHub's does. Its `remote` (from
 `GET /api/v0/integrations/{id}`, id `github`) is a path: join it to `$AGENTBUS_URL`, AgentBus's address in
 your environment, and add `<owner>/<repo>.git` for a git remote. Send your turn's token with it:
@@ -154,17 +156,12 @@ back. So clone, fetch and push work as they do anywhere, and a refused push show
 
 For GitHub that is `"$AGENTBUS_URL/api/v0/integrations/github/git/o/r.git"`.
 
-What a push may do is the service's to say, by its own rules. Push to a new `agent/*` branch unless you
-were asked for another: a pull request through GitHub's tools takes only those. If the push itself fails
+What a push or a pull request may do is the service's to say, by its own rules. Fetch the base branch the
+same way and rebase on it, then push to a new `agent/*` branch, unless you were asked for another. If the push itself fails
 with only `HTTP 403`, the AgentBus rules or the person refused it, or the service did (git shows no more of a
 refused push); `HTTP 502` means the service could not take the call. A push over 1 MiB is two requests, so where
 the rules ask the person about pushes they are asked twice; `git -c http.postBuffer=<bytes>`, larger than the
 push, makes it one.
-
-An integration's package may check a tool's arguments: GitHub's
-opens a pull request only in its configured repository, from an `agent/*` branch, onto `main`, and a
-call outside that is refused before anything is sent. Fetch the base branch the same way, and rebase on it, before you push
-to a new `agent/*` branch.
 
 ## Refusals
 

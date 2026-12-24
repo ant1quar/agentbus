@@ -161,7 +161,8 @@ func (s *Store) Remove(name string, done func([]Record) error) error {
 
 // Bind binds the integration named name to version of its secret
 // (Record.SecretVersion), as a person sets the secret again while it is
-// kept: its destination is the same. None of that name is no error.
+// kept: its destination is the same. None of that name is no error, nor is
+// one that takes no secret, which is left as it is.
 func (s *Store) Bind(name, version string) error {
 	if s == nil {
 		return nil
@@ -171,7 +172,7 @@ func (s *Store) Bind(name, version string) error {
 	next := append([]Record(nil), s.list...)
 	found := false
 	for i := range next {
-		if next[i].Name == name {
+		if next[i].Name == name && next[i].Secret != "" {
 			next[i].SecretVersion, found = version, true
 		}
 	}

@@ -138,11 +138,25 @@ Model keys from before 0.7.1 are still in `<name>.key.json` files in the data
 folder's `subscriptions` folder. AgentBus no longer reads them and does not
 remove them. Remove them once your new keys work.
 
-**Integrations.** An integration is another service, such as GitHub, that you
-add. Its token is a stored key, `integration/<name>`. Control adds it to each
-call. No turn is given it. Your permission rules decide which of its tools a
-turn may use. Removing the integration removes its token. An agent acts there
-with the token's rights, so give it a token that can do no more than you want.
+**Integrations.** An integration is another service, such as GitHub. Its token
+is a stored key, `integration/<name>`. **Saving the token of a service AgentBus
+has a package for adds the integration:** AgentBus sends the token to that
+service at once, to the addresses the package names, to read its tools. If the
+service refuses it or does not answer within 30 seconds, the token stays
+stored, and the answer says why. Only your own API key adds one. A turn's save
+stores the token and sends it nowhere, unless the integration is already there.
+
+Control adds the token to each call. No turn is given it. Your permission rules
+decide which of its tools a turn may use. Removing the integration removes its
+token.
+
+**The service decides what the token reaches.** AgentBus copies none of its
+rules: it does not limit an agent to a repository or a branch, for a push or for
+a pull request. An agent acts there with the token's rights, so give it a token
+that can do no more than you want.
+
+Each call is recorded: who called, the tool, the repository when the call names
+one, the service's status and the size of its answer. The token never is.
 
 **An integration's git.** Git that a turn runs through an integration goes to
 the service through control. (Git it runs with your own credentials does not, as
@@ -152,7 +166,7 @@ token, which never goes to the service.
 
 - **The service decides what a push may do.** AgentBus limits no branch and
   refuses no tag, delete or forced push. At GitHub that is the repository's
-  rulesets and the token's own rights. Set them before you add the integration,
+  rulesets and the token's own rights. Set them before you save the token,
   and check that the token cannot bypass them. Your permission rules decide
   whether a turn may fetch or push at all, and an Ask rule shows you the
   repository.
